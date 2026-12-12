@@ -2618,10 +2618,15 @@ function baseUrl(path) {
 
 function makeRef(path) {
   const u = baseUrl(path);
-  const call = (opts) => fetch(u, opts).then(r => {
-    if (!r.ok) throw new Error(String(r.status));
-    return r.json().catch(() => null);
-  });
+  const call = (opts) => {
+    const ac = new AbortController();
+    const t = setTimeout(() => ac.abort(), 60000);
+    return fetch(u, { ...opts, signal: ac.signal }).then(r => {
+      if (!r.ok) throw new Error(String(r.status));
+      return r.json().catch(() => null);
+    }).catch(e => { throw e && e.name === "AbortError" ? new Error("timeout") : e; })
+      .finally(() => clearTimeout(t));
+  };
   return {
     u,
     child: c => makeRef((path || "") + "/" + c),
@@ -2812,37 +2817,58 @@ function uploadFiles() {
 }
 for (const k in fileSent) if (fileSent[k] !== 1) delete fileSent[k];
 
+let lastStamp = null, lastOk = 0;
+const newStamp = () => Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+
 async function sync() {
   if (!ref) return;
   if (busy) { again = true; return; }
   busy = true;
   try {
+    const st = (await ref.child("stamp").once()).val();
     const d = (await ref.child("data").once()).val();
     const v = version;
     const mustPush = !d || dirty || (!base && HAD);
     if (mustPush) {
       const out = d ? merge(d) : buildSnapshot();
       await ref.child("data").set(out);
+      lastStamp = newStamp();
+      await ref.child("stamp").set(lastStamp);
       if (v === version) { setDirty(false); applyRemote(out); saveBase(out); }
       else again = true;
     } else {
       applyRemote(d);
       saveBase(d);
+      lastStamp = st;
     }
-    ready = true;
+    ready = true; fails = 0; lastOk = Date.now();
     uploadFiles();
-    fails = 0;
     pill("🟢 متصل • متزامن");
   } catch (e) {
-    ready = false;
     const m = String((e && e.message) || e);
-    if (++fails >= 3 || /^40[13]$/.test(m)) pill(/^40[13]$/.test(m) ? "🔴 القاعدة رافضة: راجع Rules" : "🟠 تعذر الاتصال (" + m + ")");
+    fails++;
+    const hard = /^(400|401|403|404)$/.test(m);
+    // لا نزعج المستخدم بانقطاع قصير: نعرض الخطأ فقط إذا استمر
+    if (hard || Date.now() - lastOk > 45000) {
+      ready = false;
+      pill(hard ? "🔴 القاعدة رفضت الطلب (" + m + ")" : "🟠 تعذر الاتصال (" + m + ") — يعاد تلقائياً");
+    }
+    setTimeout(() => { if (!busy) sync(); }, Math.min(30000, 3000 * fails));
   } finally {
     busy = false;
     if (again) { again = false; schedulePush(); }
   }
 }
 
+// فحص خفيف: هل تغيّر شيء عند جهاز آخر؟ (قيمة صغيرة بدل تنزيل كل البيانات)
+async function checkStamp() {
+  if (!ref || busy) return;
+  try {
+    const st = (await ref.child("stamp").once()).val();
+    if (dirty || (st && st !== lastStamp)) sync();
+    else { lastOk = Date.now(); }
+  } catch (e) { sync(); }
+}
 
 function schedulePush() {
   if (applyingRemote) return;
@@ -2863,26 +2889,33 @@ drawBuildings = function () {
   // لا نرفع هنا إلا إذا كان التغيير محلياً (persistDB يفعل ذلك)
 };
 
-// الاستماع اللحظي (اختياري): فشله لا يعني انقطاع المزامنة
+// استماع لحظي على قيمة صغيرة فقط (stamp) حتى لا تتكرر تحميلات البيانات الكبيرة
 function startListener() {
   if (es) { try { es.close(); } catch(e) {} es = null; }
-  try { es = new EventSource(baseUrl("/data")); } catch (e) { return; }
-  es.addEventListener("put", schedulePush);
-  es.addEventListener("patch", schedulePush);
+  try { es = new EventSource(baseUrl("/stamp")); } catch (e) { return; }
+  const onEv = ev => {
+    try {
+      const v = JSON.parse(ev.data).data;
+      if (typeof v === "string" && v !== lastStamp) checkStamp();
+    } catch (e) {}
+  };
+  es.addEventListener("put", onEv);
+  es.addEventListener("patch", onEv);
 }
 
 function start() {
   ref = makeRef("");
-  if (!ready) pill("🟠 جاري الاتصال...");
-  startListener();
+  if (!ready && !lastOk) pill("🟠 جاري الاتصال...");
+  if (!es) startListener();
   sync();
 }
-// بديل عند تعذر الاستماع اللحظي
 setInterval(() => {
-  if (!document.hidden && ref && (!es || es.readyState !== 1 || dirty)) sync();
-}, 20000);
+  if (document.hidden || !ref) return;
+  if (!es || es.readyState === 2) startListener();
+  checkStamp();
+}, 25000);
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && ref) start();
+  if (!document.hidden && ref) checkStamp();
 });
 
 // إعادة الاتصال عند عودة الشبكة
