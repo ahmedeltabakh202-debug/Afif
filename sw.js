@@ -1,5 +1,5 @@
-const CACHE = "afif-v5";
-const FILES = ["./", "manifest.json", "afif-180.png", "afif-192.png", "afif-512.png", "favicon.png"];
+const CACHE = "afif-v6";
+const FILES = ["./", "manifest.json", "stp-180.png", "stp-192.png", "stp-512.png", "favicon.png"];
 self.addEventListener("install", e => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));
