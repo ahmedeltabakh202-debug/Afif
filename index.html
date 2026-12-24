@@ -798,6 +798,20 @@ button,.chip,input,select,textarea{min-height:44px}
   .analysis-panel{align-items:center}
 }
 </style>
+<style>
+/* ===== شريط سفلي زجاجي ملاصق لأسفل الشاشة ===== */
+html{background:var(--bg)}
+@media(display-mode:standalone){html,body{height:100vh}}
+.bottom-nav,html[data-theme="light"] .bottom-nav{
+  position:fixed;left:0;right:0;bottom:0;margin:0 auto;
+  background:rgba(15,23,42,.55);
+  -webkit-backdrop-filter:blur(18px) saturate(170%);backdrop-filter:blur(18px) saturate(170%);
+  border-top:1px solid rgba(255,255,255,.16);
+  box-shadow:0 -4px 24px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.08);
+}
+html[data-theme="light"] .bottom-nav{background:rgba(255,255,255,.55);border-top-color:rgba(15,23,42,.1)}
+.view{padding-bottom:calc(var(--nav-h) + var(--safe-b) + 12px)}
+</style>
 </head>
 <body>
 
