@@ -1,4 +1,4 @@
-const CACHE = "afif-v1";
+const CACHE = "afif-v2";
 const FILES = ["./", "manifest.json", "icon-180.png", "icon-192.png", "icon-512.png", "favicon.png"];
 self.addEventListener("install", e => {
   self.skipWaiting();
